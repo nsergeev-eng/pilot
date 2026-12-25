@@ -23,6 +23,7 @@ header button{margin-left:auto;padding:0 16px}
 .eyes i:before{content:"";width:12px;height:14px;border-radius:50%;background:#000;border:3px solid var(--cyan);box-sizing:content-box;margin:0 -3px;transform:translate(var(--ex,0),var(--ey,0))}
 .off .eyes i{height:5px;margin:12px 0;background:var(--dim)}.off .eyes i:before{display:none}
 #msg{font-size:14px;color:var(--dim)}
+#log{white-space:pre-line;background:var(--card);border-left:3px solid var(--cyan);border-radius:8px;padding:10px 12px;font-size:15px;-webkit-user-select:text;user-select:text}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .stats div{background:var(--card);border-radius:12px;padding:7px 10px}
 .stats b{display:block;font-size:24px;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -51,6 +52,7 @@ p{margin:8px 2px;color:var(--dim);font-size:14px}
 </head>
 <body class="off">
 <header><div class="eyes"><i></i><i></i></div><div id="msg" role="status">Niepołączony</div><button id="con">Połącz</button></header>
+<div id="log" hidden></div>
 <div class="stats"><div><b id="cm">–</b><span>odległość</span></div><div><b id="bat">–</b><span>bateria</span></div><div><b id="mode" style="font-size:17px;line-height:31px">–</b><span id="run">tryb</span></div></div>
 <nav id="nav"><button class="on">Jazda</button><button>Tryby</button><button>Triki</button><button>Radar</button></nav>
 <main>
@@ -72,6 +74,7 @@ p{margin:8px 2px;color:var(--dim);font-size:14px}
 </main>
 <button id="stop">STOP</button>
 <script>
+window.onerror=(m,f,l)=>{const x=document.getElementById('log');x.hidden=false;x.textContent+='\nBłąd strony: '+m+' (wiersz '+l+')'};
 const $=i=>document.getElementById(i),MODES=['Ręczny','Triki','Autopilot','Śledzenie','Linia','Radar','Strażnik','Sumo'];
 const TR=[[12,'Piruet'],[24,'Rakieta'],[94,'Ósemka'],[8,'Slalom'],[90,'Agent'],[66,'Kwadrat'],[82,'Moonwalk'],[74,'Trzęsiawka']];
 $('modes').innerHTML=MODES.map((m,i)=>i==1?'':`<button data-m="${i}">${m}</button>`).join('');
@@ -89,7 +92,7 @@ async function pump(){
   }
   busy=false;
 }
-const put=(c,t)=>{const b=enc.encode(t+'\n');return c.properties.writeWithoutResponse&&c.writeValueWithoutResponse?c.writeValueWithoutResponse(b):c.writeValue(b)};
+const put=async(c,t)=>{const b=enc.encode(t+'\n');return c.properties.writeWithoutResponse&&c.writeValueWithoutResponse?c.writeValueWithoutResponse(b):c.writeValue(b)};
 const send=t=>{if(online){q.push(t);pump()}};
 
 function onData(e){
@@ -117,30 +120,41 @@ function status([cm,bat,mode,run,speed,rec,edge,l,r,route]){
 }
 
 /* --- łączenie --- */
+const UU='0000ffe0-0000-1000-8000-00805f9b34fb';
+const log=t=>{say(t);$('log').hidden=false;$('log').textContent+=($('log').textContent?'\n':'')+t};
+const limit=(p,ms,t)=>Promise.race([p,sleep(ms).then(()=>{throw Error(t)})]);
+let tryNo=0;
 async function connect(){
-  if(!navigator.bluetooth){say('Otwórz tę stronę w aplikacji Bluefy, bo Safari nie obsługuje Bluetooth.');return}
-  $('con').disabled=true;
+  const me=++tryNo;                      // kolejne stuknięcie zaczyna od nowa
+  $('log').textContent='';
+  if(!navigator.bluetooth){log('Ta przeglądarka nie ma Bluetooth dla stron. Otwórz ten adres w aplikacji Bluefy.');return}
   try{
-    say('Wybierz JDY-33-BLE');
-    dev=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'JDY'},{services:[0xffe0]}],optionalServices:[0xffe0]});
+    log('1. Szukam. Na liście wybierz JDY-33-BLE.');
+    const hint=setTimeout(()=>{if(me==tryNo)log('Nie widać listy? Zamknij Bluefy całkowicie, otwórz ponownie i spróbuj jeszcze raz.')},12000);
+    let d;try{d=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[UU]})}finally{clearTimeout(hint)}
+    if(me!=tryNo)return;
+    dev=d;
+    log('2. Wybrano: '+(dev.name||'bez nazwy')+'. Łączę…');
     dev.addEventListener('gattserverdisconnected',lost);
-    say('Łączę…');
-    const srv=await dev.gatt.connect(),s=await srv.getPrimaryService(0xffe0),cs=await s.getCharacteristics();
-    for(const c of cs)if(c.properties.notify||c.properties.indicate){c.addEventListener('characteristicvaluechanged',onData);await c.startNotifications()}
+    const srv=await limit(dev.gatt.connect(),12000,'Robot nie odpowiada. Wyłącz Bluetooth w komputerze i uruchom robota ponownie.');
+    log('3. Połączono z modułem. Szukam kanału…');
+    const s=await limit(srv.getPrimaryService(UU),10000,'Brak usługi FFE0. To chyba inne urządzenie.'),cs=await limit(s.getCharacteristics(),10000,'Moduł nie podał kanałów.');
+    for(const c of cs)if(c.properties.notify||c.properties.indicate){c.addEventListener('characteristicvaluechanged',onData);await limit(c.startNotifications(),6000,'Nie działa odbiór danych.')}
     const can=cs.filter(c=>c.properties.write||c.properties.writeWithoutResponse);
+    log('4. Kanały: '+cs.map(c=>String(c.uuid).slice(4,8)).join(', ')+'. Pytam robota…');
     lastS=0;
     for(let n=0;n<2&&!lastS;n++)for(const c of can){ // sprawdź, który kanał prowadzi do robota
-      await put(c,'P').catch(()=>{});
+      await limit(put(c,'P'),2000,'').catch(()=>{});
       for(let i=0;i<12&&!lastS;i++)await sleep(100);
       if(lastS){wr=c;break}
     }
     if(!lastS)throw Error('Moduł połączony, ale robot milczy. Czy działa na nim nowy main.py?');
-    online=true;document.body.classList.remove('off');$('con').textContent='Rozłącz';say('Połączony');
+    online=true;document.body.classList.remove('off');$('con').textContent='Rozłącz';say('Połączony');$('log').hidden=true;
   }catch(e){
-    say(e.name=='NotFoundError'?'Nie wybrano robota':e.message||'Nie udało się połączyć');
-    if(dev&&dev.gatt.connected)dev.gatt.disconnect();
+    if(me!=tryNo)return;
+    log(e===2||e&&e.name=='NotFoundError'?'Nie wybrano robota albo Bluetooth jest wyłączony.':'Błąd: '+(e&&(e.message||e.name)||e||'nieznany'));
+    try{if(dev&&dev.gatt.connected)dev.gatt.disconnect()}catch(_){}
   }
-  $('con').disabled=false;
 }
 function lost(){
   const was=online;online=false;wr=null;q=[];joy=null;document.body.classList.add('off');$('con').textContent='Połącz';
@@ -199,7 +213,7 @@ function draw(i=-1){
     c.fillStyle=v<30?'#ff4a4a':v<70?'#ffc800':'#28e65a';c.beginPath();c.arc(C+r*Math.sin(a),C-r*Math.cos(a),11,0,7);c.fill()});
   c.fillStyle='#00d2ff';c.beginPath();c.moveTo(C,C-16);c.lineTo(C+12,C+12);c.lineTo(C-12,C+12);c.fill();
 }
-if(!navigator.bluetooth)say('Otwórz tę stronę w aplikacji Bluefy.');
+if(!navigator.bluetooth)say('Otwórz tę stronę w aplikacji Bluefy.');else say('Niepołączony (wersja 2)');
 </script>
 </body>
 </html>
