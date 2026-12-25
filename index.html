@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0b1118">
+<title>Pilot Pico2Go</title>
+<style>
+:root{--bg:#0b1118;--card:#17212c;--line:#2a3947;--text:#eef5fa;--dim:#93a5b4;--cyan:#00d2ff;--green:#28e65a;--yellow:#ffc800;--red:#ff4a4a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+html,body{height:100%;margin:0;overscroll-behavior:none}
+body{background:var(--bg);color:var(--text);font:16px/1.3 -apple-system,system-ui,sans-serif;display:flex;flex-direction:column;
+ padding:max(8px,env(safe-area-inset-top)) 12px max(10px,env(safe-area-inset-bottom));gap:10px;overflow:hidden}
+button{font:inherit;font-weight:600;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:12px;min-height:46px;padding:4px 8px;touch-action:manipulation}
+button:active{background:var(--line)}
+button.on{background:var(--cyan);border-color:var(--cyan);color:#00222b}
+button:disabled{opacity:.4}
+button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+header{display:flex;align-items:center;gap:12px}
+header button{margin-left:auto;padding:0 16px}
+.eyes{display:flex;gap:5px}.eyes i{width:24px;height:28px;border-radius:50%;background:#fff;display:grid;place-items:center;overflow:hidden}
+.eyes i:before{content:"";width:12px;height:14px;border-radius:50%;background:#000;border:3px solid var(--cyan);box-sizing:content-box;margin:0 -3px;transform:translate(var(--ex,0),var(--ey,0))}
+.off .eyes i{height:5px;margin:12px 0;background:var(--dim)}.off .eyes i:before{display:none}
+#msg{font-size:14px;color:var(--dim)}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.stats div{background:var(--card);border-radius:12px;padding:7px 10px}
+.stats b{display:block;font-size:24px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stats span{font-size:13px;color:var(--dim)}
+nav{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+nav button{min-height:44px;font-size:15px;padding:0;background:none;border-color:transparent;color:var(--dim)}
+nav button.on{background:var(--card);color:var(--text)}
+main{flex:1;min-height:0;overflow:auto}
+section{display:none;height:100%}section.on{display:block}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+#s0.on{display:flex;flex-direction:column;gap:10px}
+#pad{flex:1;min-height:170px;display:grid;place-items:center;touch-action:none}
+#joy{position:relative;width:min(74vw,100%,38vh);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#1d2a37,#121b25);border:2px solid var(--line)}
+#knob{position:absolute;left:31%;top:31%;width:38%;height:38%;border-radius:50%;background:var(--cyan)}
+label{display:flex;align-items:center;gap:12px;font-size:15px}
+input[type=range]{flex:1;accent-color:var(--cyan);height:34px}
+#stop{background:var(--red);border-color:var(--red);color:#2b0000;font-size:22px;font-weight:800;min-height:60px;width:100%}
+#rad.on{display:flex;flex-direction:column;align-items:center;gap:8px}
+canvas{object-fit:contain;flex:1;min-height:0;max-width:100%;aspect-ratio:1}
+#rad button{width:100%}
+@media(max-width:350px){.grid button{font-size:14px;padding:4px 2px}}
+@media(max-height:600px){#joy{width:30vh}#pad{min-height:0}}
+p{margin:8px 2px;color:var(--dim);font-size:14px}
+</style>
+</head>
+<body class="off">
+<header><div class="eyes"><i></i><i></i></div><div id="msg" role="status">Niepołączony</div><button id="con">Połącz</button></header>
+<div class="stats"><div><b id="cm">–</b><span>odległość</span></div><div><b id="bat">–</b><span>bateria</span></div><div><b id="mode" style="font-size:17px;line-height:31px">–</b><span id="run">tryb</span></div></div>
+<nav id="nav"><button class="on">Jazda</button><button>Tryby</button><button>Triki</button><button>Radar</button></nav>
+<main>
+<section id="s0" class="on">
+ <div id="pad"><div id="joy"><div id="knob"></div></div></div>
+ <label>Prędkość <input id="spd" type="range" min="20" max="100" step="5" value="50"><b id="spv">50%</b></label>
+ <div class="grid"><button id="rec" data-k="25">Nagraj trasę</button><button data-k="13" class="rt">Odtwórz</button><button data-m="0" data-k="67" class="rt">Wróć</button></div>
+</section>
+<section id="s1"><div class="two" id="modes" style="margin-top:0"></div>
+ <button id="play" data-k="67" style="width:100%;margin-top:8px">Start</button>
+ <div class="two"><button data-k="68">Światła</button><button data-k="64">Ekran robota</button></div>
+ <button id="edge" style="width:100%;margin-top:8px">Ochrona krawędzi: wyłączona</button>
+ <p>Ochronę krawędzi włączaj, gdy robot stoi na środku blatu. Działa w jeździe ręcznej, tylko do przodu.</p></section>
+<section id="s2"><div class="grid" id="tricks"></div>
+ <div class="two"><button data-k="22">Taniec</button><button data-m="1" data-k="67">Pokaz trików</button><button data-k="9">Klakson i melodie</button></div>
+ <p>Obrót o zły kąt? Popraw i sprawdź piruetem.</p>
+ <div class="two" style="margin-top:0"><button data-m="1" data-k="7">Krótszy obrót</button><button data-m="1" data-k="21">Dłuższy obrót</button></div></section>
+<section id="rad"><canvas id="cv" width="640" height="640"></canvas><button data-m="5" data-k="67" id="scan">Skanuj otoczenie</button></section>
+</main>
+<button id="stop">STOP</button>
+<script>
+const $=i=>document.getElementById(i),MODES=['Ręczny','Triki','Autopilot','Śledzenie','Linia','Radar','Strażnik','Sumo'];
+const TR=[[12,'Piruet'],[24,'Rakieta'],[94,'Ósemka'],[8,'Slalom'],[90,'Agent'],[66,'Kwadrat'],[82,'Moonwalk'],[74,'Trzęsiawka']];
+$('modes').innerHTML=MODES.map((m,i)=>i==1?'':`<button data-m="${i}">${m}</button>`).join('');
+$('tricks').innerHTML=TR.map(([k,n])=>`<button data-m="1" data-k="${k}">${n}</button>`).join('');
+let dev,wr,online=false,st={mode:0,run:0},rx='',lastS=0,radar=Array(36).fill(null);
+const say=t=>$('msg').textContent=t,sleep=ms=>new Promise(r=>setTimeout(r,ms)),enc=new TextEncoder,dec=new TextDecoder;
+
+/* --- wysyłanie: po kolei, a z joysticka tylko najnowsza pozycja --- */
+let q=[],joy=null,busy=false;
+async function pump(){
+  if(busy)return;busy=true;
+  while(wr&&(q.length||joy)){
+    const t=q.length?q.shift():joy;if(t===joy)joy=null;
+    try{await put(wr,t)}catch(e){await sleep(30)}
+  }
+  busy=false;
+}
+const put=(c,t)=>{const b=enc.encode(t+'\n');return c.properties.writeWithoutResponse&&c.writeValueWithoutResponse?c.writeValueWithoutResponse(b):c.writeValue(b)};
+const send=t=>{if(online){q.push(t);pump()}};
+
+function onData(e){
+  rx+=dec.decode(e.target.value,{stream:true});
+  const l=rx.split('\n');rx=l.pop().slice(-200);l.forEach(line=>{
+    line=line.trim();const a=line.slice(1).split(',').map(Number);
+    if(line[0]=='S'&&a.length==10&&!a.some(isNaN))status(a);
+    else if(line=='C'){radar.fill(null);draw()}
+    else if(line[0]=='R'&&a.length==2&&a[0]>=0&&a[0]<36){radar[a[0]]=a[1];draw(a[0])}
+  });
+}
+let spdHold=0;
+function status([cm,bat,mode,run,speed,rec,edge,l,r,route]){
+  lastS=Date.now();st={mode,run,edge};
+  $('cm').textContent=cm>300?'daleko':cm+' cm';$('cm').style.color=cm<20?'var(--red)':cm<50?'var(--yellow)':'';
+  $('bat').textContent=bat+'%';$('bat').style.color=bat<20?'var(--red)':'';
+  $('mode').textContent=MODES[mode]||'?';$('run').textContent=rec?'nagrywa trasę':run?'działa':mode>1?'czeka na start':'tryb';
+  document.querySelectorAll('#modes button').forEach(b=>b.classList.toggle('on',+b.dataset.m==mode));
+  $('play').textContent=run?'Pauza':'Start';$('play').disabled=mode<2&&!run;
+  $('rec').textContent=rec?'Zapisz trasę':'Nagraj trasę';$('rec').classList.toggle('on',!!rec);
+  document.querySelectorAll('.rt').forEach(b=>b.disabled=!route);
+  $('edge').textContent='Ochrona krawędzi: '+(edge?'włączona':'wyłączona');$('edge').classList.toggle('on',!!edge);
+  $('scan').textContent=mode==5&&run?'Zatrzymaj skan':'Skanuj otoczenie';
+  if(Date.now()>spdHold){$('spd').value=speed;$('spv').textContent=speed+'%'}
+}
+
+/* --- łączenie --- */
+async function connect(){
+  if(!navigator.bluetooth){say('Otwórz tę stronę w aplikacji Bluefy, bo Safari nie obsługuje Bluetooth.');return}
+  $('con').disabled=true;
+  try{
+    say('Wybierz JDY-33-BLE');
+    dev=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'JDY'},{services:[0xffe0]}],optionalServices:[0xffe0]});
+    dev.addEventListener('gattserverdisconnected',lost);
+    say('Łączę…');
+    const srv=await dev.gatt.connect(),s=await srv.getPrimaryService(0xffe0),cs=await s.getCharacteristics();
+    for(const c of cs)if(c.properties.notify||c.properties.indicate){c.addEventListener('characteristicvaluechanged',onData);await c.startNotifications()}
+    const can=cs.filter(c=>c.properties.write||c.properties.writeWithoutResponse);
+    lastS=0;
+    for(let n=0;n<2&&!lastS;n++)for(const c of can){ // sprawdź, który kanał prowadzi do robota
+      await put(c,'P').catch(()=>{});
+      for(let i=0;i<12&&!lastS;i++)await sleep(100);
+      if(lastS){wr=c;break}
+    }
+    if(!lastS)throw Error('Moduł połączony, ale robot milczy. Czy działa na nim nowy main.py?');
+    online=true;document.body.classList.remove('off');$('con').textContent='Rozłącz';say('Połączony');
+  }catch(e){
+    say(e.name=='NotFoundError'?'Nie wybrano robota':e.message||'Nie udało się połączyć');
+    if(dev&&dev.gatt.connected)dev.gatt.disconnect();
+  }
+  $('con').disabled=false;
+}
+function lost(){
+  const was=online;online=false;wr=null;q=[];joy=null;document.body.classList.add('off');$('con').textContent='Połącz';
+  if(was)say('Rozłączono');
+}
+$('con').onclick=()=>online?dev.gatt.disconnect():connect();
+setInterval(()=>{if(!online)return;send('P');if(Date.now()-lastS>4000)say('Brak odpowiedzi robota');else if($('msg').textContent!='Połączony')say('Połączony')},1000);
+
+/* --- przyciski --- */
+document.body.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b||b.disabled)return;
+  if(b.dataset.m||b.dataset.k){
+    if(!online){say('Najpierw połącz robota');return}
+    // w trakcie skanu przycisk działa jak pauza, więc trybu nie zmieniamy
+    if(b.dataset.m&&+b.dataset.m!=st.mode){send('M'+b.dataset.m);st.mode=+b.dataset.m}
+    if(b.dataset.k)send('K'+b.dataset.k);
+  }
+});
+$('stop').addEventListener('pointerdown',()=>{joy=null;send('J0,0');send('K28')});
+$('edge').onclick=()=>send('E'+(st.edge?0:1));
+$('spd').oninput=e=>{spdHold=Date.now()+1200;$('spv').textContent=e.target.value+'%'};
+$('spd').onchange=e=>send('V'+e.target.value);
+[...$('nav').children].forEach((b,i)=>b.onclick=()=>{
+  release();
+  [...$('nav').children].forEach((x,j)=>x.classList.toggle('on',i==j));
+  ['s0','s1','s2','rad'].forEach((x,j)=>$(x).classList.toggle('on',i==j));if(i==3)draw();
+});
+
+/* --- joystick --- */
+let pid=null,L=0,R=0;
+function move(e){
+  const b=$('joy').getBoundingClientRect(),m=b.width*.36;
+  let x=(e.clientX-b.left-b.width/2)/m,y=-(e.clientY-b.top-b.height/2)/m;
+  const d=Math.hypot(x,y);if(d>1){x/=d;y/=d}
+  $('knob').style.transform=`translate(${x*m}px,${-y*m}px)`;
+  document.body.style.setProperty('--ex',x*5+'px');document.body.style.setProperty('--ey',-y*5+'px');
+  if(d<.12)x=y=0;
+  // przy jeździe skręt łagodniejszy, w miejscu pełny obrót
+  const t=x*(.6+.1*Math.abs(y)),k=Math.max(1,Math.abs(y)+Math.abs(t));
+  L=Math.round((y+t)/k*100);R=Math.round((y-t)/k*100);
+}
+function release(){if(pid===null)return;pid=null;L=R=0;$('knob').style.transform='';['--ex','--ey'].forEach(v=>document.body.style.removeProperty(v));joy=null;send('J0,0')}
+$('pad').addEventListener('pointerdown',e=>{if(pid!==null)return;pid=e.pointerId;try{$('pad').setPointerCapture(pid)}catch(_){}if(!online)say('Najpierw połącz robota');move(e)});
+$('pad').addEventListener('pointermove',e=>{if(e.pointerId===pid)move(e)});
+for(const n of['pointerup','pointercancel','lostpointercapture'])$('pad').addEventListener(n,e=>{if(e.pointerId===pid)release()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)release()});
+setInterval(()=>{if(pid!==null&&online){joy=`J${L},${R}`;pump()}},90);
+
+/* --- radar --- */
+function draw(i=-1){
+  const c=$('cv').getContext('2d'),C=320,Q=290;c.clearRect(0,0,640,640);
+  c.strokeStyle='#1c5b38';c.lineWidth=2;c.fillStyle='#93a5b4';c.font='22px system-ui';
+  for(const n of[40,80,120]){c.beginPath();c.arc(C,C,Q*n/120,0,7);c.stroke();c.fillText(n+' cm',C+6,C-Q*n/120+24)}
+  if(i>=0){c.strokeStyle='#28e65a';c.lineWidth=5;c.beginPath();c.moveTo(C,C);const a=(i+.5)*Math.PI/18;c.lineTo(C+Q*Math.sin(a),C-Q*Math.cos(a));c.stroke()}
+  radar.forEach((v,j)=>{if(v===null||v>=999)return;const a=(j+.5)*Math.PI/18,r=Math.min(v,120)/120*Q;
+    c.fillStyle=v<30?'#ff4a4a':v<70?'#ffc800':'#28e65a';c.beginPath();c.arc(C+r*Math.sin(a),C-r*Math.cos(a),11,0,7);c.fill()});
+  c.fillStyle='#00d2ff';c.beginPath();c.moveTo(C,C-16);c.lineTo(C+12,C+12);c.lineTo(C-12,C+12);c.fill();
+}
+if(!navigator.bluetooth)say('Otwórz tę stronę w aplikacji Bluefy.');
+</script>
+</body>
+</html>
