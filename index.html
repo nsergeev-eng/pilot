@@ -39,6 +39,11 @@ section{display:none;height:100%}section.on{display:block}
 #pad{flex:1;min-height:170px;display:grid;place-items:center;touch-action:none}
 #joy{position:relative;width:min(74vw,100%,38vh);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#1d2a37,#121b25);border:2px solid var(--line)}
 #knob{position:absolute;left:31%;top:31%;width:38%;height:38%;border-radius:50%;background:var(--cyan)}
+#duo{align-self:stretch;justify-self:stretch;display:grid;grid-template-columns:1fr 1fr;gap:8px;min-height:0}
+#duo[hidden]{display:none}
+.zone{position:relative;display:grid;place-items:center;background:#121b25;border:2px solid var(--line);border-radius:18px;overflow:hidden;touch-action:none}
+.zone i{width:64px;height:64px;border-radius:50%;background:var(--cyan)}
+.zone span{position:absolute;bottom:6px;font-size:13px;color:var(--dim)}
 label{display:flex;align-items:center;gap:12px;font-size:15px}
 input[type=range]{flex:1;accent-color:var(--cyan);height:34px}
 #stop{background:var(--red);border-color:var(--red);color:#2b0000;font-size:22px;font-weight:800;min-height:60px;width:100%}
@@ -46,8 +51,12 @@ input[type=range]{flex:1;accent-color:var(--cyan);height:34px}
 canvas{object-fit:contain;flex:1;min-height:0;max-width:100%;aspect-ratio:1}
 #rad button{width:100%}
 @media(max-width:350px){.grid button{font-size:14px;padding:4px 2px}}
-@media(max-height:600px){#joy{width:30vh}#pad{min-height:0}}
+@media(max-height:600px){body{gap:6px}.stats div{padding:2px 10px}.stats span{display:none}.stats b{font-size:18px}
+ #s0.on{gap:6px}#pad{min-height:0;container-type:size}#joy{width:min(100cqw,100cqh)}.zone i{width:44px;height:44px}
+ #s0 button,nav button{min-height:36px}#stop{min-height:48px}}
 p{margin:8px 2px;color:var(--dim);font-size:14px}
+body{width:100%;max-width:520px;margin:0 auto}
+.kb{display:none;text-align:center;margin:0}@media(hover:hover) and (pointer:fine){.kb{display:block}}
 </style>
 </head>
 <body class="off">
@@ -57,7 +66,10 @@ p{margin:8px 2px;color:var(--dim);font-size:14px}
 <nav id="nav"><button class="on">Jazda</button><button>Tryby</button><button>Triki</button><button>Radar</button></nav>
 <main>
 <section id="s0" class="on">
- <div id="pad"><div id="joy"><div id="knob"></div></div></div>
+ <div id="pad"><div id="joy"><div id="knob"></div></div>
+  <div id="duo" hidden><div class="zone" id="gas"><i></i><span>gaz ↕</span></div><div class="zone" id="steer"><i></i><span>skręt ↔</span></div></div></div>
+ <div class="two" style="margin:0"><button id="lay">Dwa kciuki</button><button id="slow">Precyzyjnie</button></div>
+ <p class="kb">Klawiatura: W A S D lub strzałki, spacja = STOP</p>
  <label>Prędkość <input id="spd" type="range" min="20" max="100" step="5" value="50"><b id="spv">50%</b></label>
  <div class="grid"><button id="rec" data-k="25">Nagraj trasę</button><button data-k="13" class="rt">Odtwórz</button><button data-m="0" data-k="67" class="rt">Wróć</button></div>
 </section>
@@ -127,7 +139,7 @@ let tryNo=0;
 async function connect(){
   const me=++tryNo;                      // kolejne stuknięcie zaczyna od nowa
   $('log').textContent='';
-  if(!navigator.bluetooth){log('Ta przeglądarka nie ma Bluetooth dla stron. Otwórz ten adres w aplikacji Bluefy.');return}
+  if(!navigator.bluetooth){log('Ta przeglądarka nie ma Bluetooth dla stron. Na iPhonie otwórz ten adres w aplikacji Bluefy, na komputerze w Chrome lub Edge.');return}
   try{
     log('1. Szukam. Na liście wybierz JDY-33-BLE.');
     const hint=setTimeout(()=>{if(me==tryNo)log('Nie widać listy? Zamknij Bluefy całkowicie, otwórz ponownie i spróbuj jeszcze raz.')},12000);
@@ -183,25 +195,77 @@ $('spd').onchange=e=>send('V'+e.target.value);
   ['s0','s1','s2','rad'].forEach((x,j)=>$(x).classList.toggle('on',i==j));if(i==3)draw();
 });
 
-/* --- joystick --- */
-let pid=null,L=0,R=0;
-function move(e){
-  const b=$('joy').getBoundingClientRect(),m=b.width*.36;
-  let x=(e.clientX-b.left-b.width/2)/m,y=-(e.clientY-b.top-b.height/2)/m;
-  const d=Math.hypot(x,y);if(d>1){x/=d;y/=d}
-  $('knob').style.transform=`translate(${x*m}px,${-y*m}px)`;
-  document.body.style.setProperty('--ex',x*5+'px');document.body.style.setProperty('--ey',-y*5+'px');
-  if(d<.12)x=y=0;
+/* --- joystick i dwa kciuki --- */
+// Środek jest tam, gdzie dotkniesz, więc robot nie szarpie od samego dotknięcia.
+let pid=null,ox=0,oy=0,L=0,R=0,slow=false;
+const axis={gas:{id:null,o:0,v:0},steer:{id:null,o:0,v:0}};
+const keys=new Set();
+const held=()=>pid!==null||axis.gas.id!==null||axis.steer.id!==null||keys.size>0;
+const clamp=v=>Math.max(-1,Math.min(1,v));
+// martwa strefa i łagodny początek: małe wychylenia dają drobne ruchy, pełne nadal 100%
+const curve=v=>{const a=Math.max(0,Math.abs(v)-.08)/.92;return Math.sign(v)*(.35*a+.65*a*a)};
+function mix(x,y){
+  x=curve(x);y=curve(y);
   // przy jeździe skręt łagodniejszy, w miejscu pełny obrót
-  const t=x*(.6+.1*Math.abs(y)),k=Math.max(1,Math.abs(y)+Math.abs(t));
-  L=Math.round((y+t)/k*100);R=Math.round((y-t)/k*100);
+  const t=x*(.6+.1*Math.abs(y)),k=Math.max(1,Math.abs(y)+Math.abs(t)),f=slow?.5:1;
+  L=Math.round((y+t)/k*100*f);R=Math.round((y-t)/k*100*f);
 }
-function release(){if(pid===null)return;pid=null;L=R=0;$('knob').style.transform='';['--ex','--ey'].forEach(v=>document.body.style.removeProperty(v));joy=null;send('J0,0')}
-$('pad').addEventListener('pointerdown',e=>{if(pid!==null)return;pid=e.pointerId;try{$('pad').setPointerCapture(pid)}catch(_){}if(!online)say('Najpierw połącz robota');move(e)});
+const eyes=(x,y)=>{document.body.style.setProperty('--ex',x*5+'px');document.body.style.setProperty('--ey',-y*5+'px')};
+function move(e){
+  const m=$('joy').getBoundingClientRect().width*.36;
+  let x=(e.clientX-ox)/m,y=-(e.clientY-oy)/m;
+  const d=Math.hypot(x,y);if(d>1){x/=d;y/=d}
+  $('knob').style.transform=`translate(${x*m}px,${-y*m}px)`;eyes(x,y);
+  if(Math.abs(x)<Math.abs(y)*.22)x=0;  // prawie prosto = prosto
+  mix(x,y);
+}
+function drive(){mix(axis.steer.v,axis.gas.v);eyes(axis.steer.v,axis.gas.v)}
+function halt(){L=R=0;['--ex','--ey'].forEach(v=>document.body.style.removeProperty(v));joy=null;send('J0,0')}
+function release(){
+  if(!held())return;pid=null;keys.clear();$('knob').style.transform='';
+  for(const n in axis){axis[n].id=null;axis[n].v=0;$(n).firstElementChild.style.transform=''}
+  halt();
+}
+const ENDS=['pointerup','pointercancel','lostpointercapture'];
+const grab=(el,e)=>{try{el.setPointerCapture(e.pointerId)}catch(_){}if(!online)say('Najpierw połącz robota')};
+$('pad').addEventListener('pointerdown',e=>{if(pid!==null||!$('duo').hidden)return;pid=e.pointerId;ox=e.clientX;oy=e.clientY;grab($('pad'),e);move(e)});
 $('pad').addEventListener('pointermove',e=>{if(e.pointerId===pid)move(e)});
-for(const n of['pointerup','pointercancel','lostpointercapture'])$('pad').addEventListener(n,e=>{if(e.pointerId===pid)release()});
+for(const n of ENDS)$('pad').addEventListener(n,e=>{if(e.pointerId===pid)release()});
+for(const name in axis){
+  const z=$(name),a=axis[name],up=name=='gas',knob=z.firstElementChild;
+  z.addEventListener('pointerdown',e=>{if(a.id!==null)return;a.id=e.pointerId;a.o=up?e.clientY:e.clientX;a.v=0;grab(z,e);drive()});
+  z.addEventListener('pointermove',e=>{
+    if(e.pointerId!==a.id)return;
+    const m=up?70:60;a.v=clamp((up?a.o-e.clientY:e.clientX-a.o)/m);
+    knob.style.transform=up?`translateY(${-a.v*m}px)`:`translateX(${a.v*m}px)`;drive();
+  });
+  for(const n of ENDS)z.addEventListener(n,e=>{
+    if(e.pointerId!==a.id)return;a.id=null;a.v=0;knob.style.transform='';
+    if(held())drive();else halt();
+  });
+}
+function layout(two){release();$('duo').hidden=!two;$('joy').hidden=two;$('lay').textContent=two?'Joystick':'Dwa kciuki'}
+$('lay').onclick=()=>{const two=$('duo').hidden;layout(two);try{localStorage.setItem('duo',two?1:0)}catch(_){}};
+$('slow').onclick=()=>{slow=!slow;$('slow').classList.toggle('on',slow)};
+try{if(localStorage.getItem('duo')=='1')layout(true)}catch(_){}
+/* --- klawiatura (komputer) --- */
+const KEYS={KeyW:'u',ArrowUp:'u',KeyS:'d',ArrowDown:'d',KeyA:'l',ArrowLeft:'l',KeyD:'r',ArrowRight:'r'};
+function keyDrive(){
+  const on=k=>[...keys].some(c=>KEYS[c]==k),x=on('r')-on('l'),y=on('u')-on('d');
+  mix(x,y);eyes(x,y);
+}
+addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  if(e.code=='Space'){e.preventDefault();if(!e.repeat){release();joy=null;send('J0,0');send('K28')}return}
+  if(!KEYS[e.code])return;
+  e.preventDefault();if(e.repeat)return;
+  if(!online)say('Najpierw połącz robota');
+  keys.add(e.code);keyDrive();
+});
+addEventListener('keyup',e=>{if(!keys.delete(e.code))return;if(held())keyDrive();else halt()});
+addEventListener('blur',release);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)release()});
-setInterval(()=>{if(pid!==null&&online){joy=`J${L},${R}`;pump()}},90);
+setInterval(()=>{if(held()&&online){joy=`J${L},${R}`;pump()}},90);
 
 /* --- radar --- */
 function draw(i=-1){
@@ -213,7 +277,7 @@ function draw(i=-1){
     c.fillStyle=v<30?'#ff4a4a':v<70?'#ffc800':'#28e65a';c.beginPath();c.arc(C+r*Math.sin(a),C-r*Math.cos(a),11,0,7);c.fill()});
   c.fillStyle='#00d2ff';c.beginPath();c.moveTo(C,C-16);c.lineTo(C+12,C+12);c.lineTo(C-12,C+12);c.fill();
 }
-if(!navigator.bluetooth)say('Otwórz tę stronę w aplikacji Bluefy.');else say('Niepołączony (wersja 2)');
+if(!navigator.bluetooth)say('Otwórz w Bluefy, Chrome lub Edge.');else say('Niepołączony (wersja 3)');
 </script>
 </body>
 </html>
