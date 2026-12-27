@@ -28,7 +28,7 @@ header button{margin-left:auto;padding:0 16px}
 .stats div{background:var(--card);border-radius:12px;padding:7px 10px}
 .stats b{display:block;font-size:24px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .stats span{font-size:13px;color:var(--dim)}
-nav{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+nav{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
 nav button{min-height:44px;font-size:15px;padding:0;background:none;border-color:transparent;color:var(--dim)}
 nav button.on{background:var(--card);color:var(--text)}
 main{flex:1;min-height:0;overflow:auto}
@@ -50,6 +50,8 @@ input[type=range]{flex:1;accent-color:var(--cyan);height:34px}
 #rad.on{display:flex;flex-direction:column;align-items:center;gap:8px}
 canvas{object-fit:contain;flex:1;min-height:0;max-width:100%;aspect-ratio:1}
 #rad button{width:100%}
+#see.on{display:flex;flex-direction:column;align-items:center;gap:6px}
+#see p{margin:0;text-align:center}
 @media(max-width:350px){.grid button{font-size:14px;padding:4px 2px}}
 @media(max-height:600px){body{gap:6px}.stats div{padding:2px 10px}.stats span{display:none}.stats b{font-size:18px}
  #s0.on{gap:6px}#pad{min-height:0;container-type:size}#joy{width:min(100cqw,100cqh)}.zone i{width:44px;height:44px}
@@ -63,7 +65,7 @@ body{width:100%;max-width:520px;margin:0 auto}
 <header><div class="eyes"><i></i><i></i></div><div id="msg" role="status">Niepołączony</div><button id="con">Połącz</button></header>
 <div id="log" hidden></div>
 <div class="stats"><div><b id="cm">–</b><span>odległość</span></div><div><b id="bat">–</b><span>bateria</span></div><div><b id="mode" style="font-size:17px;line-height:31px">–</b><span id="run">tryb</span></div></div>
-<nav id="nav"><button class="on">Jazda</button><button>Tryby</button><button>Triki</button><button>Radar</button></nav>
+<nav id="nav"><button class="on">Jazda</button><button>Tryby</button><button>Triki</button><button>Radar</button><button>Widok</button></nav>
 <main>
 <section id="s0" class="on">
  <div id="pad"><div id="joy"><div id="knob"></div></div>
@@ -77,12 +79,13 @@ body{width:100%;max-width:520px;margin:0 auto}
  <button id="play" data-k="67" style="width:100%;margin-top:8px">Start</button>
  <div class="two"><button data-k="68">Światła</button><button data-k="64">Ekran robota</button></div>
  <button id="edge" style="width:100%;margin-top:8px">Ochrona krawędzi: wyłączona</button>
- <p>Ochronę krawędzi włączaj, gdy robot stoi na środku blatu. Działa w jeździe ręcznej, tylko do przodu.</p></section>
+ <p>Ochronę krawędzi włączaj, gdy robot stoi na środku blatu. Działa przy jeździe do przodu i obrotach, także w trybach automatycznych i trikach (poza Linią i Sumo). Do tyłu robot nie widzi.</p></section>
 <section id="s2"><div class="grid" id="tricks"></div>
  <div class="two"><button data-k="22">Taniec</button><button data-m="1" data-k="67">Pokaz trików</button><button data-k="9">Klakson i melodie</button></div>
  <p>Obrót o zły kąt? Popraw i sprawdź piruetem.</p>
  <div class="two" style="margin-top:0"><button data-m="1" data-k="7">Krótszy obrót</button><button data-m="1" data-k="21">Dłuższy obrót</button></div></section>
 <section id="rad"><canvas id="cv" width="640" height="640"></canvas><button data-m="5" data-k="67" id="scan">Skanuj otoczenie</button></section>
+<section id="see"><canvas id="eye" width="500" height="600"></canvas><p id="eyemsg">Czekam na dane z robota…</p></section>
 </main>
 <button id="stop">STOP</button>
 <script>
@@ -113,12 +116,13 @@ function onData(e){
     line=line.trim();const a=line.slice(1).split(',').map(Number);
     if(line[0]=='S'&&a.length==10&&!a.some(isNaN))status(a);
     else if(line=='C'){radar.fill(null);draw()}
+    else if(line[0]=='W'&&a.length==7&&!a.some(isNaN))see(a);
     else if(line[0]=='R'&&a.length==2&&a[0]>=0&&a[0]<36){radar[a[0]]=a[1];draw(a[0])}
   });
 }
 let spdHold=0;
 function status([cm,bat,mode,run,speed,rec,edge,l,r,route]){
-  lastS=Date.now();st={mode,run,edge};
+  lastS=Date.now();st={mode,run,edge};dist=cm;moving=!!(l||r);
   $('cm').textContent=cm>300?'daleko':cm+' cm';$('cm').style.color=cm<20?'var(--red)':cm<50?'var(--yellow)':'';
   $('bat').textContent=bat+'%';$('bat').style.color=bat<20?'var(--red)':'';
   $('mode').textContent=MODES[mode]||'?';$('run').textContent=rec?'nagrywa trasę':run?'działa':mode>1?'czeka na start':'tryb';
@@ -192,7 +196,7 @@ $('spd').onchange=e=>send('V'+e.target.value);
 [...$('nav').children].forEach((b,i)=>b.onclick=()=>{
   release();
   [...$('nav').children].forEach((x,j)=>x.classList.toggle('on',i==j));
-  ['s0','s1','s2','rad'].forEach((x,j)=>$(x).classList.toggle('on',i==j));if(i==3)draw();
+  ['s0','s1','s2','rad','see'].forEach((x,j)=>$(x).classList.toggle('on',i==j));if(i==3)draw();if(i==4){send('Y1');seeDraw()}
 });
 
 /* --- joystick i dwa kciuki --- */
@@ -267,6 +271,35 @@ addEventListener('blur',release);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)release()});
 setInterval(()=>{if(held()&&online){joy=`J${L},${R}`;pump()}},90);
 
+/* --- widok: to, co czują czujniki robota --- */
+let dist=999,moving=false,floor=null,sides=[0,0],trail=[],seenAt=0;
+function see(a){
+  floor=a.slice(0,5);sides=a.slice(5);seenAt=Date.now();
+  if(moving){trail.unshift(floor);trail.length=Math.min(trail.length,40)}  // obraz przewija się tylko w ruchu
+  seeDraw();
+}
+function seeDraw(){
+  const c=$('eye').getContext('2d'),grey=v=>{v=Math.max(0,Math.min(255,v));return`rgb(${v},${v},${v})`};
+  c.clearRect(0,0,500,600);c.textAlign='center';
+  // przód: im bliżej, tym dłuższy i czerwieńszy pasek
+  c.fillStyle='#eef5fa';c.font='bold 44px system-ui';c.fillText(dist>300?'przód: daleko':'przód: '+dist+' cm',250,46);
+  c.fillStyle='#17212c';c.fillRect(50,62,400,30);
+  const k=Math.max(0,1-Math.min(dist,100)/100);
+  c.fillStyle=dist<20?'#ff4a4a':dist<50?'#ffc800':'#28e65a';c.fillRect(250-200*k,62,400*k,30);
+  // boczne czujniki
+  [[0,8,sides[0]],[1,462,sides[1]]].forEach(([i,x,on])=>{c.fillStyle=on?'#ff4a4a':'#2a3947';c.fillRect(x,62,30,30)});
+  c.fillStyle='#93a5b4';c.font='22px system-ui';c.fillText('podłoga teraz (lewo → prawo)',250,128);
+  for(let i=0;i<5;i++){c.fillStyle=floor?grey(floor[i]):'#17212c';c.fillRect(50+i*80,140,78,78)}
+  c.fillStyle='#93a5b4';c.fillText('ślad podłogi z jazdy (najnowszy u góry)',250,254);
+  c.fillStyle='#17212c';c.fillRect(50,266,400,320);
+  trail.forEach((row,j)=>row.forEach((v,i)=>{c.fillStyle=grey(v);c.fillRect(50+i*80,266+j*8,80,8)}));
+}
+setInterval(()=>{
+  if(!$('see').classList.contains('on'))return;
+  send('Y1');
+  $('eyemsg').textContent=!online?'Połącz robota, żeby zobaczyć obraz.':Date.now()-seenAt<2000?'Robot nie ma kamery: to odczyty jego czujników.':'Brak obrazu. Wgraj na robota nowy main.py.';
+},1000);
+
 /* --- radar --- */
 function draw(i=-1){
   const c=$('cv').getContext('2d'),C=320,Q=290;c.clearRect(0,0,640,640);
@@ -277,7 +310,7 @@ function draw(i=-1){
     c.fillStyle=v<30?'#ff4a4a':v<70?'#ffc800':'#28e65a';c.beginPath();c.arc(C+r*Math.sin(a),C-r*Math.cos(a),11,0,7);c.fill()});
   c.fillStyle='#00d2ff';c.beginPath();c.moveTo(C,C-16);c.lineTo(C+12,C+12);c.lineTo(C-12,C+12);c.fill();
 }
-if(!navigator.bluetooth)say('Otwórz w Bluefy, Chrome lub Edge.');else say('Niepołączony (wersja 3)');
+if(!navigator.bluetooth)say('Otwórz w Bluefy, Chrome lub Edge.');else say('Niepołączony (wersja 5)');
 </script>
 </body>
 </html>
